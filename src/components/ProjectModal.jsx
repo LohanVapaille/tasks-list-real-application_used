@@ -3,6 +3,7 @@ import { useAuth, useStore, useToast } from "../context/contexts";
 import { appUrl } from "../lib/api";
 import { supabase } from "../lib/supabaseClient";
 import { DEFAULT_COLUMNS, KIND_LABELS, PROJECT_COLORS, PROJECT_ICONS, downloadFile, toCSV, uid } from "../lib/utils";
+import { cleanFolder, folderNames } from "../lib/folders";
 import Modal from "./Modal";
 import { Avatar } from "./UserMenu";
 
@@ -329,6 +330,7 @@ export const ProjectSettingsModal = ({ projectId, onClose, onOpen, onDeleted }) 
   const project = projects.find((p) => p.id === projectId);
   const [tab, setTab] = useState("general");
   const [name, setName] = useState(project?.name ?? "");
+  const [folder, setFolder] = useState(project?.folder ?? "");
 
   if (!project) return null;
   const isOwner = isGuest || project.owner_id === user?.id;
@@ -382,11 +384,33 @@ export const ProjectSettingsModal = ({ projectId, onClose, onOpen, onDeleted }) 
               onBlur={() => name.trim() && name !== project.name && updateProject(project.id, { name: name.trim() })}
             />
           </label>
+          <label>
+            Dossier
+            <input
+              value={folder}
+              maxLength={40}
+              list="project-folders"
+              placeholder="Aucun (ex : Lova, Clients, Perso)"
+              onChange={(e) => setFolder(e.target.value)}
+              onBlur={() => {
+                const next = cleanFolder(folder);
+                setFolder(next ?? "");
+                if (next !== cleanFolder(project.folder)) updateProject(project.id, { folder: next });
+              }}
+              onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+            />
+            <datalist id="project-folders">
+              {folderNames(projects).map((f) => (
+                <option key={f} value={f} />
+              ))}
+            </datalist>
+            <span className="muted small">Les projets d'un même dossier sont regroupés dans un onglet repliable.</span>
+          </label>
           <Appearance value={project} onChange={(patch) => updateProject(project.id, patch)} />
           <div className="danger-zone">
             <button className="btn btn-ghost btn-sm" onClick={exportCsv}>⬇ Exporter en CSV</button>
             <button className="btn btn-ghost btn-sm" onClick={() => updateProject(project.id, { archived: !project.archived })}>
-              {project.archived ? "♻ Désarchiver" : "🗄 Archiver"}
+              {project.archived ? "▶ Réactiver (désarchiver)" : "⏸ Mettre en pause (archiver)"}
             </button>
             {isOwner && (
               <button

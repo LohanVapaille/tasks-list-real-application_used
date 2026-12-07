@@ -11,7 +11,7 @@ import { StoreContext, useAuth, useToast } from "./contexts";
 const GUEST_KEY = "lovatasks:guest";
 const LEGACY_KEY = "mes-notes"; // v1 de l'application
 
-const PROJECT_FIELDS = ["id", "name", "color", "icon", "columns", "position", "archived"];
+const PROJECT_FIELDS = ["id", "name", "color", "icon", "columns", "position", "archived", "folder"];
 const TASK_FIELDS = [
   "id", "project_id", "title", "description", "status", "priority", "horizon", "due_date", "labels",
   "checklist", "position", "time_spent", "timer_started_at", "completed_at", "created_at",
@@ -231,6 +231,22 @@ const StoreProvider = ({ children }) => {
   );
 
   // ── Helpers de lecture ─────────────────────────────────────
+  // Projets triés par position (ordre des onglets), à égalité dans l'ordre d'arrivée.
+  const sortedProjects = useMemo(
+    () =>
+      state.projects
+        .map((p, i) => [p, i])
+        .sort(([a, i], [b, j]) => (a.position ?? 0) - (b.position ?? 0) || i - j)
+        .map(([p]) => p),
+    [state.projects],
+  );
+
+  // Position libre en fin de liste (les positions ne sont pas forcément contiguës).
+  const nextPosition = useMemo(
+    () => state.projects.reduce((max, p) => Math.max(max, (p.position ?? 0) + 1), 0),
+    [state.projects],
+  );
+
   const projectsById = useMemo(
     () => new Map(state.projects.map((p) => [p.id, p])),
     [state.projects],
@@ -352,7 +368,7 @@ const StoreProvider = ({ children }) => {
         color: "#e8730d",
         icon: "📁",
         columns: DEFAULT_COLUMNS,
-        position: state.projects.length,
+        position: nextPosition,
         archived: false,
         owner_id: userId ?? null,
         public_token: null,
@@ -363,7 +379,7 @@ const StoreProvider = ({ children }) => {
       const ok = await remote(supabase.from("projects").insert(pick(project, PROJECT_FIELDS)));
       return ok ? project : null;
     },
-    [state.projects.length, userId, remote],
+    [nextPosition, userId, remote],
   );
 
   const updateProject = useCallback(
@@ -372,6 +388,19 @@ const StoreProvider = ({ children }) => {
       remote(supabase.from("projects").update(patch).eq("id", id));
     },
     [remote],
+  );
+
+  // Réordonne les projets : `ids` donne le nouvel ordre ; seules les positions qui changent sont envoyées.
+  const reorderProjects = useCallback(
+    (ids) => {
+      const current = new Map(state.projects.map((p) => [p.id, p.position]));
+      ids.forEach((id, position) => {
+        if (!current.has(id) || current.get(id) === position) return;
+        dispatch({ type: "UPSERT_PROJECT", payload: { id, position } });
+        remote(supabase.from("projects").update({ position }).eq("id", id));
+      });
+    },
+    [state.projects, remote],
   );
 
   const deleteProject = useCallback(
@@ -410,7 +439,7 @@ const StoreProvider = ({ children }) => {
       const projects = (backup.projects ?? []).map((p, i) => {
         const id = uid();
         idMap.set(p.id, id);
-        return { ...pick(p, PROJECT_FIELDS), id, position: state.projects.length + i };
+        return { ...pick(p, PROJECT_FIELDS), id, position: nextPosition + i };
       });
       const tasks = (backup.tasks ?? []).map((t) =>
         newTask({ ...pick(t, TASK_FIELDS), id: uid(), project_id: idMap.get(t.project_id) ?? null }),
@@ -423,13 +452,13 @@ const StoreProvider = ({ children }) => {
       }
       return { projects: projects.length, tasks: tasks.length };
     },
-    [state.projects.length, isGuest, remote],
+    [nextPosition, isGuest, remote],
   );
 
   const value = {
     loaded: state.loaded && state.mode === (isGuest ? "guest" : "remote"),
     isGuest,
-    projects: state.projects,
+    projects: sortedProjects,
     tasks: state.tasks,
     projectsById,
     columnsFor,
@@ -444,6 +473,7 @@ const StoreProvider = ({ children }) => {
     addProject,
     updateProject,
     deleteProject,
+    reorderProjects,
     deleteColumn,
     importBackup,
     refresh: fetchRemote,

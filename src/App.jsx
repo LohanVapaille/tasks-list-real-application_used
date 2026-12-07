@@ -7,6 +7,7 @@ import LegalModal from "./components/LegalModal";
 import ListView from "./components/ListView";
 import PricingModal from "./components/PricingModal";
 import { NewProjectModal, ProjectSettingsModal } from "./components/ProjectModal";
+import { flattenItems, groupProjects } from "./lib/folders";
 import ProjectTabs from "./components/ProjectTabs";
 import PublicBoard from "./components/PublicBoard";
 import QuickAdd from "./components/QuickAdd";
@@ -226,7 +227,8 @@ const Workspace = () => {
       else if (key === "h") setHorizon((h) => ({ all: "short", short: "long", long: "all" })[h] ?? "all");
       else if (key === "p") open("newProject");
       else if (/^[1-9]$/.test(key)) {
-        const ids = ["all", "inbox", ...projects.filter((p) => !p.archived).map((p) => p.id)];
+        const active = flattenItems(groupProjects(projects.filter((p) => !p.archived)));
+        const ids = ["all", "inbox", ...active.map((p) => p.id)];
         const target = ids[Number(key) - 1];
         if (target) setTab(target);
       }
@@ -351,6 +353,22 @@ const Workspace = () => {
       />
 
       <main className="workspace">
+        {currentProject?.archived && (
+          <div className="focus-banner archived-banner">
+            <span>
+              ⏸ <strong>{currentProject.name}</strong> est en pause (archivé) : ses tâches n'apparaissent plus dans « Toutes les tâches ».
+            </span>
+            <button
+              className="btn btn-sm btn-primary"
+              onClick={() => {
+                updateProject(currentProject.id, { archived: false });
+                toast(`▶ « ${currentProject.name} » est de nouveau actif.`, { type: "success" });
+              }}
+            >
+              ▶ Réactiver le projet
+            </button>
+          </div>
+        )}
         <QuickAdd
           defaultProjectId={currentProject?.id ?? null}
           defaultHorizon={horizon === "long" ? "long" : "short"}
